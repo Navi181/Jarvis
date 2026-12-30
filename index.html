@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Jarvis</title>
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#06121f">
+<style>
+:root{--bg:#06121f;--line:#1d4a66;--ink:#d9f3ff;--glow:#58d6ff;--warm:#ffc46b}
+*{box-sizing:border-box;margin:0}
+body{background:radial-gradient(circle at 50% 35%,#0d2a44,var(--bg) 70%) fixed;color:var(--ink);font:16px/1.5 "Segoe UI",system-ui,sans-serif;min-height:100vh;display:flex;flex-direction:column;align-items:center;gap:14px;padding:16px}
+h1{font-weight:200;letter-spacing:.5em;font-size:1.3rem}
+canvas{width:min(92vw,420px);aspect-ratio:1}
+#state{color:var(--glow)}
+.row{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;width:min(100%,560px)}
+button,input{background:#0a2033;border:1px solid var(--line);color:var(--ink);padding:10px 16px;border-radius:4px;font:inherit}
+button:hover,button.on{border-color:var(--glow)}
+:focus-visible{outline:2px solid var(--warm)}
+input{flex:1;min-width:0}
+#log{width:min(100%,560px);max-height:30vh;overflow:auto;border-top:1px solid var(--line);padding-top:8px}
+#log p{margin:4px 0}#log .me{color:var(--warm)}
+video{position:fixed;right:10px;top:10px;width:110px;border:1px solid var(--line);transform:scaleX(-1);display:none}
+.hud{position:fixed;left:12px;top:12px;font-size:.8rem;color:var(--glow);border-left:2px solid var(--glow);padding-left:8px;white-space:pre;pointer-events:none}
+body::after{content:"";position:fixed;inset:0;pointer-events:none;background:repeating-linear-gradient(transparent 0 3px,#58d6ff0a 3px 4px)}
+h1{text-shadow:0 0 18px var(--glow);margin-top:56px}canvas{width:min(96vw,540px,62vh)}
+button{border-radius:0;clip-path:polygon(10px 0,100% 0,100% calc(100% - 10px),calc(100% - 10px) 100%,0 100%,0 10px);box-shadow:inset 0 0 12px #58d6ff33}
+</style>
+</head>
+<body>
+<div class="hud" id="hud"></div>
+<h1>JARVIS</h1>
+<canvas id="c" width="840" height="840" aria-hidden="true"></canvas>
+<div id="state" role="status">Offline. Tap Start listening.</div>
+<div class="row">
+  <button id="mic">Start listening</button>
+  <button id="cam">Turn on gestures</button>
+</div>
+<form class="row" id="f"><input id="t" placeholder="Or type a command" aria-label="Command"><button>Send</button></form>
+<div id="log" aria-live="polite"></div>
+<video id="v" playsinline muted></video>
+<script type="module">
+const $=id=>document.getElementById(id);
+let listening=false,speaking=false,mode='Offline',hand=null,voice;
+
+function setState(s){mode=s;$('state').textContent=s}
+function log(text,me){const p=document.createElement('p');p.textContent=(me?'You: ':'Jarvis: ')+text;if(me)p.className='me';$('log').append(p);$('log').scrollTop=1e9}
+
+function pickVoice(){const v=speechSynthesis.getVoices();
+  voice=v.find(x=>/UK English Male|Ryan|George|Daniel/i.test(x.name))||v.find(x=>x.lang==='en-GB')||v[0]}
+speechSynthesis.onvoiceschanged=pickVoice;pickVoice();
+
+function say(text){
+  log(text);speechSynthesis.cancel();
+  const u=new SpeechSynthesisUtterance(text);
+  if(voice)u.voice=voice;u.rate=1.03;u.pitch=.85;
+  speaking=true;rec?.abort();setState('Speaking');
+  u.onend=u.onerror=()=>{speaking=false;setState(listening?'Listening':'Standing by');startRec()};
+  speechSynthesis.speak(u);
+}
+
+const sites={youtube:'https://youtube.com',google:'https://google.com',github:'https://github.com',gmail:'https://mail.google.com',whatsapp:'https://web.whatsapp.com',maps:'https://maps.google.com'};
+function open_(url,msg){const w=window.open(url,'_blank');say(w?msg:'Your browser blocked the window. Please allow pop-ups for this page.')}
+
+async function run(raw){
+  const q=raw.toLowerCase().replace(/^.*?\bjarvis\b[,.]?\s*/,'').trim()||'hello';
+  log(raw,true);let m;
+  if(/^(hello|hi|hey)\b/.test(q))say('At your service. What shall we work on?');
+  else if(/\btime\b/.test(q))say('It is '+new Date().toLocaleTimeString([], {hour:'numeric',minute:'2-digit'})+'.');
+  else if(/\b(date|day)\b/.test(q))say('Today is '+new Date().toLocaleDateString('en-GB',{weekday:'long',day:'numeric',month:'long'})+'.');
+  else if(/battery/.test(q)){const b=await navigator.getBattery?.();say(b?`Power is at ${Math.round(b.level*100)} percent.`:'This device does not share battery status.')}
+  else if(m=q.match(/^open (\w+)/))sites[m[1]]?open_(sites[m[1]],'Opening '+m[1]+'.'):say('I do not have that site yet.');
+  else if(m=q.match(/^(?:search|google)(?: for)? (.+)/))open_('https://google.com/search?q='+encodeURIComponent(m[1]),'Searching for '+m[1]+'.');
+  else if(m=q.match(/^play (.+)/))open_('https://youtube.com/results?search_query='+encodeURIComponent(m[1]),'Here is '+m[1]+'.');
+  else if(m=q.match(/timer (?:for )?(\d+) (second|minute)/)){setTimeout(()=>say('Your timer is complete.'),m[1]*(m[2]==='minute'?60000:1000));say(`Timer set for ${m[1]} ${m[2]}s.`)}
+  else if(/stop|sleep|goodbye/.test(q)){stopListening();say('Standing down.')}
+  else say('That is beyond me for now. My intelligence module arrives in step two.');
+}
+
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+const rec=SR?new SR():null;
+if(rec){
+  rec.lang='en-IN';rec.continuous=true;
+  rec.onresult=e=>{const s=e.results[e.results.length-1][0].transcript.trim();
+    if(/jarvis/i.test(s))run(s);else setState('Heard you. Begin with "Jarvis".')};
+  rec.onerror=e=>{if(e.error==='not-allowed'){stopListening();setState('Microphone blocked. Allow it in browser settings.')}};
+  rec.onend=()=>startRec();
+}
+function startRec(){if(rec&&listening&&!speaking)try{rec.start()}catch{}}
+function stopListening(){listening=false;rec?.abort();$('mic').textContent='Start listening';$('mic').classList.remove('on')}
+function listen(){
+  if(!rec){say('Voice input is not supported here. Please use Chrome, or type.');return}
+  listening=true;$('mic').textContent='Stop listening';$('mic').classList.add('on');say('Online. Say Jarvis, then your command.')}
+$('mic').onclick=()=>{if(listening){stopListening();setState('Standing by')}else listen()};
+$('f').onsubmit=e=>{e.preventDefault();const s=$('t').value.trim();if(s)run(s);$('t').value=''};
+
+let camOn=false;
+let step='';
+$('cam').onclick=async()=>{
+  if(camOn)return location.reload();
+  try{
+    setState('Loading gesture system');
+    const lib='https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
+    step='the gesture library';
+    const {FilesetResolver,GestureRecognizer}=await import(lib+'/vision_bundle.mjs');
+    step='the gesture model';
+    const own=await fetch('gesture_recognizer.task',{method:'HEAD'}).then(r=>r.ok,()=>false);
+    const rg=await GestureRecognizer.createFromOptions(await FilesetResolver.forVisionTasks(lib+'/wasm'),{
+      baseOptions:{modelAssetPath:own?'gesture_recognizer.task':'https://storage.googleapis.com/mediapipe-models/gesture_recognizer/gesture_recognizer/float16/1/gesture_recognizer.task'},runningMode:'VIDEO'});
+    step='the camera';
+    const v=$('v');v.srcObject=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:640}});
+    await v.play();v.style.display='block';camOn=true;$('cam').textContent='Turn off gestures';$('cam').classList.add('on');
+    say('Gesture control engaged.');
+    let last='',held=0,t=-1;
+    (function scan(){
+      if(v.currentTime!==t){t=v.currentTime;
+        const r=rg.recognizeForVideo(v,performance.now());
+        const p=r.landmarks[0];
+        hand=p?{x:1-p[9].x,y:p[9].y,pinch:Math.hypot(p[4].x-p[8].x,p[4].y-p[8].y)}:null;
+        const g=r.gestures[0]?.[0].categoryName||'';
+        held=g===last?held+1:0;last=g;
+        if(held===12)act(g);
+      }
+      requestAnimationFrame(scan);
+    })();
+  }catch(err){setState('Could not load '+step+': '+err.message)}
+};
+function act(g){
+  if(g==='Open_Palm'){speechSynthesis.cancel();setState('Silenced')}
+  if(g==='Pointing_Up'&&!listening)listen();
+  if(g==='Victory')run('what time is it');
+  if(g==='Thumb_Up')say('Very good.');
+  if(g==='Closed_Fist'&&listening){stopListening();say('Microphone off.')}
+}
+
+const x=$('c').getContext('2d');
+const still=matchMedia('(prefers-reduced-motion:reduce)').matches;
+const N=130,pts=Array.from({length:N},(_,i)=>{const y=1-2*(i+.5)/N,r=Math.sqrt(1-y*y),a=i*2.4;return[Math.cos(a)*r,y,Math.sin(a)*r]});
+const links=[];pts.forEach((p,i)=>pts.forEach((q,j)=>{if(j>i&&Math.hypot(p[0]-q[0],p[1]-q[1],p[2]-q[2])<.42)links.push([i,j])}));
+let cx=420,cy=420,size=1,boot=0,power='--';
+navigator.getBattery?.().then(b=>{const u=()=>power=Math.round(b.level*100)+'%';u();b.onlevelchange=u});
+setInterval(()=>$('hud').textContent=`Time   ${new Date().toLocaleTimeString('en-GB')}\nPower  ${power}\nLink   ${navigator.onLine?'online':'offline'}\nVision ${camOn?(hand?'hand locked':'searching'):'off'}`,500);
+function arc(r,a,len,w,al){x.globalAlpha=al;x.lineWidth=w;x.beginPath();x.arc(cx,cy,r*size*boot,a,a+len);x.stroke()}
+function draw(now){
+  const t=still?0:now/1000,talk=mode==='Speaking';
+  boot=still?1:Math.min(1,boot+.012);
+  cx+=((hand?420+(hand.x-.5)*300:420)-cx)*.12;
+  cy+=((hand?420+(hand.y-.5)*300:420)-cy)*.12;
+  size+=((hand?.6+Math.min(hand.pinch,.4)*2:1)-size)*.12;
+  x.clearRect(0,0,840,840);
+  const col=talk?'#ffc46b':'#58d6ff';
+  x.strokeStyle=x.fillStyle=col;x.shadowColor=col;x.shadowBlur=12;
+  const R=180*size*boot*(1+(talk?.09*Math.sin(t*13):.02*Math.sin(t*2)));
+  const P=pts.map(([px,py,pz])=>{const c=Math.cos(t*.35),n=Math.sin(t*.35),X=px*c-pz*n,Z=px*n+pz*c,k=1+Z*.18;return[cx+X*R*k,cy+py*R*k,Z]});
+  x.lineWidth=1;
+  for(const[i,j]of links){x.globalAlpha=.08+.3*(P[i][2]+1)/2;x.beginPath();x.moveTo(P[i][0],P[i][1]);x.lineTo(P[j][0],P[j][1]);x.stroke()}
+  P.forEach(([X,Y,Z],i)=>{x.globalAlpha=.3+.7*(Z+1)/2;const d=(i+Math.floor(t*20))%23?4:9;x.fillRect(X-d/2,Y-d/2,d,d)});
+  for(let k=0;k<3;k++)arc(245,t*.6+k*2.09,1.3,5,.9);
+  for(let k=0;k<6;k++)arc(275,-t*.3+k*1.047,.7,2,.5);
+  for(let k=0;k<72;k++)arc(305,k*Math.PI/36+t*.08,.012,k%6?10:24,.55);
+  for(let k=0;k<64;k++){const h=4+(talk?28*Math.abs(Math.sin(t*9+k*1.7)):listening?5*Math.abs(Math.sin(t*3+k)):0);arc(345+h/2,k*Math.PI/32,.04,h,.7)}
+  arc(398,t*.2,2.2,1,.4);arc(398,t*.2+3.14,2.2,1,.4);
+  x.globalAlpha=1;
+  requestAnimationFrame(draw);
+}
+requestAnimationFrame(draw);
+</script>
+</body>
+</html>
