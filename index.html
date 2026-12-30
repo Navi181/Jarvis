@@ -3,18 +3,19 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;900&family=Rajdhani:wght@500;700&display=swap">
 <title>Jarvis</title>
 <link rel="manifest" href="manifest.json">
-<meta name="theme-color" content="#06121f">
+<meta name="theme-color" content="#03040c">
 <style>
-:root{--bg:#06121f;--line:#1d4a66;--ink:#d9f3ff;--glow:#58d6ff;--warm:#ffc46b}
+:root{--bg:#03040c;--line:#33408c;--ink:#eaf0ff;--glow:#6fe7ff;--warm:#ff8ad8}
 *{box-sizing:border-box;margin:0}
-body{background:radial-gradient(circle at 50% 35%,#0d2a44,var(--bg) 70%) fixed;color:var(--ink);font:16px/1.5 "Segoe UI",system-ui,sans-serif;min-height:100vh;display:flex;flex-direction:column;align-items:center;gap:14px;padding:16px}
+body{background:radial-gradient(circle at 50% 35%,#14123a,var(--bg) 70%) fixed;color:var(--ink);font:16px/1.5 Rajdhani,"Segoe UI",sans-serif;min-height:100vh;display:flex;flex-direction:column;align-items:center;gap:14px;padding:16px}
 h1{font-weight:200;letter-spacing:.5em;font-size:1.3rem}
 canvas{width:min(92vw,420px);aspect-ratio:1}
 #state{color:var(--glow)}
 .row{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;width:min(100%,560px)}
-button,input{background:#0a2033;border:1px solid var(--line);color:var(--ink);padding:10px 16px;border-radius:4px;font:inherit}
+button,input{background:#0b0e24;border:1px solid var(--line);color:var(--ink);padding:10px 16px;border-radius:4px;font:inherit}
 button:hover,button.on{border-color:var(--glow)}
 :focus-visible{outline:2px solid var(--warm)}
 input{flex:1;min-width:0}
@@ -22,14 +23,18 @@ input{flex:1;min-width:0}
 #log p{margin:4px 0}#log .me{color:var(--warm)}
 video{position:fixed;right:10px;top:10px;width:110px;border:1px solid var(--line);transform:scaleX(-1);display:none}
 .hud{position:fixed;left:12px;top:12px;font-size:.8rem;color:var(--glow);border-left:2px solid var(--glow);padding-left:8px;white-space:pre;pointer-events:none}
-body::after{content:"";position:fixed;inset:0;pointer-events:none;background:repeating-linear-gradient(transparent 0 3px,#58d6ff0a 3px 4px)}
+body::after{content:"";position:fixed;inset:0;pointer-events:none;background:repeating-linear-gradient(transparent 0 3px,#6fe7ff0a 3px 4px)}
 h1{text-shadow:0 0 18px var(--glow);margin-top:56px}canvas{width:min(96vw,540px,62vh)}
-button{border-radius:0;clip-path:polygon(10px 0,100% 0,100% calc(100% - 10px),calc(100% - 10px) 100%,0 100%,0 10px);box-shadow:inset 0 0 12px #58d6ff33}
+button{border-radius:0;clip-path:polygon(10px 0,100% 0,100% calc(100% - 10px),calc(100% - 10px) 100%,0 100%,0 10px);box-shadow:inset 0 0 12px #6fe7ff33}
+h1{font:900 clamp(1.8rem,9vw,3rem) Orbitron,sans-serif;background:linear-gradient(#ffffff,#6fe7ff 55%,#8a5cff);-webkit-background-clip:text;background-clip:text;color:transparent;text-shadow:none;filter:drop-shadow(0 0 14px #6fe7ff99)}
+#state{font:500 1.05rem Orbitron,sans-serif;text-shadow:0 0 12px var(--glow);text-align:center}
+#log{font-size:1.15rem;font-weight:700}
 </style>
 </head>
 <body>
 <div class="hud" id="hud"></div>
 <h1>JARVIS</h1>
+<small>Version 6</small>
 <canvas id="c" width="840" height="840" aria-hidden="true"></canvas>
 <div id="state" role="status">Offline. Tap Start listening.</div>
 <div class="row">
@@ -111,15 +116,15 @@ $('cam').onclick=async()=>{
     const v=$('v');v.srcObject=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:640}});
     await v.play();v.style.display='block';camOn=true;$('cam').textContent='Turn off gestures';$('cam').classList.add('on');
     say('Gesture control engaged.');
-    let last='',held=0,t=-1;
+    let last='',held=0,t=-1,seen=0;
     (function scan(){
-      if(v.currentTime!==t){t=v.currentTime;
+      if(v.currentTime!==t&&performance.now()-seen>90){seen=performance.now();t=v.currentTime;
         const r=rg.recognizeForVideo(v,performance.now());
         const p=r.landmarks[0];
         hand=p?{x:1-p[9].x,y:p[9].y,pinch:Math.hypot(p[4].x-p[8].x,p[4].y-p[8].y)}:null;
         const g=r.gestures[0]?.[0].categoryName||'';
         held=g===last?held+1:0;last=g;
-        if(held===12)act(g);
+        if(held===7)act(g);
       }
       requestAnimationFrame(scan);
     })();
@@ -137,7 +142,7 @@ const x=$('c').getContext('2d');
 const still=matchMedia('(prefers-reduced-motion:reduce)').matches;
 const N=130,pts=Array.from({length:N},(_,i)=>{const y=1-2*(i+.5)/N,r=Math.sqrt(1-y*y),a=i*2.4;return[Math.cos(a)*r,y,Math.sin(a)*r]});
 const links=[];pts.forEach((p,i)=>pts.forEach((q,j)=>{if(j>i&&Math.hypot(p[0]-q[0],p[1]-q[1],p[2]-q[2])<.42)links.push([i,j])}));
-let cx=420,cy=420,size=1,boot=0,power='--';
+let cx=420,cy=420,size=1,boot=0,morph=0,power='--';
 navigator.getBattery?.().then(b=>{const u=()=>power=Math.round(b.level*100)+'%';u();b.onlevelchange=u});
 setInterval(()=>$('hud').textContent=`Time   ${new Date().toLocaleTimeString('en-GB')}\nPower  ${power}\nLink   ${navigator.onLine?'online':'offline'}\nVision ${camOn?(hand?'hand locked':'searching'):'off'}`,500);
 function arc(r,a,len,w,al){x.globalAlpha=al;x.lineWidth=w;x.beginPath();x.arc(cx,cy,r*size*boot,a,a+len);x.stroke()}
@@ -148,22 +153,37 @@ function draw(now){
   cy+=((hand?420+(hand.y-.5)*300:420)-cy)*.12;
   size+=((hand?.6+Math.min(hand.pinch,.4)*2:1)-size)*.12;
   x.clearRect(0,0,840,840);
-  const col=talk?'#ffc46b':'#58d6ff';
-  x.strokeStyle=x.fillStyle=col;x.shadowColor=col;x.shadowBlur=12;
-  const R=180*size*boot*(1+(talk?.09*Math.sin(t*13):.02*Math.sin(t*2)));
-  const P=pts.map(([px,py,pz])=>{const c=Math.cos(t*.35),n=Math.sin(t*.35),X=px*c-pz*n,Z=px*n+pz*c,k=1+Z*.18;return[cx+X*R*k,cy+py*R*k,Z]});
-  x.lineWidth=1;
-  for(const[i,j]of links){x.globalAlpha=.08+.3*(P[i][2]+1)/2;x.beginPath();x.moveTo(P[i][0],P[i][1]);x.lineTo(P[j][0],P[j][1]);x.stroke()}
-  P.forEach(([X,Y,Z],i)=>{x.globalAlpha=.3+.7*(Z+1)/2;const d=(i+Math.floor(t*20))%23?4:9;x.fillRect(X-d/2,Y-d/2,d,d)});
-  for(let k=0;k<3;k++)arc(245,t*.6+k*2.09,1.3,5,.9);
-  for(let k=0;k<6;k++)arc(275,-t*.3+k*1.047,.7,2,.5);
-  for(let k=0;k<72;k++)arc(305,k*Math.PI/36+t*.08,.012,k%6?10:24,.55);
-  for(let k=0;k<64;k++){const h=4+(talk?28*Math.abs(Math.sin(t*9+k*1.7)):listening?5*Math.abs(Math.sin(t*3+k)):0);arc(345+h/2,k*Math.PI/32,.04,h,.7)}
-  arc(398,t*.2,2.2,1,.4);arc(398,t*.2+3.14,2.2,1,.4);
+  // morphing knot of light: opens into a sphere when speaking, follows the hand
+  morph+=((talk?1:0)-morph)*.05;
+  x.globalCompositeOperation='lighter';x.shadowBlur=0;
+  const ry=t*.45+(hand?(hand.x-.5)*4:0),rx=.5+(hand?(hand.y-.5)*3:Math.sin(t*.3)*.3);
+  for(let i=0;i<1400;i++){
+    const u=i/1400*Math.PI*2,v=i*2.39996,tube=.22+.08*Math.sin(u*9-t*4);
+    const k=2+Math.cos(3*u);
+    let X=k*Math.cos(2*u)/3+Math.cos(v)*tube,Y=k*Math.sin(2*u)/3+Math.sin(v)*tube,Z=Math.sin(3*u)/2+Math.cos(v+u)*tube;
+    const sy=1-2*(i+.5)/1400,sr=Math.sqrt(1-sy*sy),w=1+.18*Math.sin(t*9+sy*10);
+    X+=(Math.cos(v)*sr*w-X)*morph;Y+=(sy*w-Y)*morph;Z+=(Math.sin(v)*sr*w-Z)*morph;
+    const X1=X*Math.cos(ry)-Z*Math.sin(ry),Z1=X*Math.sin(ry)+Z*Math.cos(ry);
+    const Y1=Y*Math.cos(rx)-Z1*Math.sin(rx),Z2=Y*Math.sin(rx)+Z1*Math.cos(rx);
+    const p=3/(3-Z2),R=280*size*boot*p,d=2.6*p+(i%53?0:5);
+    x.globalAlpha=Math.max(.15,Math.min(1,.55+Z2*.4));
+    x.fillStyle=`hsl(${190+110*(.5+.5*Math.sin(u*2+t))} 100% 66%)`;
+    x.fillRect(cx+X1*R,cy+Y1*R,d,d);
+  }
+  x.globalCompositeOperation='source-over';
   x.globalAlpha=1;
   requestAnimationFrame(draw);
 }
 requestAnimationFrame(draw);
+
+let greeted=false,away=0;
+function greet(){
+  const h=new Date().getHours(),part=h<12?'morning':h<17?'afternoon':'evening';
+  say(`Good ${part}. All systems are online. How can I help?`);
+}
+setTimeout(()=>{greet();setTimeout(()=>greeted=speechSynthesis.speaking||greeted,300)},800);
+addEventListener('pointerdown',()=>{if(!greeted){greeted=true;greet()}},{once:true});
+document.addEventListener('visibilitychange',()=>{if(document.hidden)away=Date.now();else if(away&&Date.now()-away>600000)greet()});
 </script>
 </body>
 </html>
