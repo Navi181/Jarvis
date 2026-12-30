@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Jarvis</title>
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#03040c">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;900&family=Rajdhani:wght@500;700&family=Noto+Sans+Kannada&display=swap">
+<style>
+*{box-sizing:border-box;margin:0}
+body{background:linear-gradient(#6fe7ff0d 1px,transparent 1px) 0 0/100% 34px,linear-gradient(90deg,#6fe7ff0d 1px,transparent 1px) 0 0/34px 100%,radial-gradient(circle at 50% 30%,#1b1850,#03040c 70%) #03040c;background-attachment:fixed;color:#eaf0ff;font:600 17px/1.45 Rajdhani,'Noto Sans Kannada',sans-serif;min-height:100vh;padding:14px}
+main{display:grid;gap:12px;max-width:1100px;margin:auto}
+@media(min-width:850px){main{grid-template-columns:1fr 1fr}header{grid-column:1/-1}}
+header{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px}
+h1{font:900 2rem Orbitron,sans-serif;letter-spacing:.3em;background:linear-gradient(90deg,#6fe7ff,#ff8ad8);-webkit-background-clip:text;background-clip:text;color:transparent}
+#hud{color:#6fe7ff;font:500 .72rem Orbitron,sans-serif;white-space:pre;text-align:right}
+section{border:1px solid #6fe7ff55;background:#0b0e24cc;box-shadow:inset 0 0 28px #6fe7ff1f;padding:12px;min-width:0;text-align:center}
+canvas{width:min(100%,480px,55vh);aspect-ratio:1}
+#state{font:500 .95rem Orbitron,sans-serif;color:#6fe7ff;min-height:2.8em}
+.row{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin:8px 0}
+button,.btn{font:700 1rem Rajdhani,sans-serif;color:#eaf0ff;background:#161a45;border:1px solid #6fe7ff66;padding:9px 14px;cursor:pointer}
+button.on{background:#6fe7ff;color:#03040c}
+:focus-visible{outline:2px solid #ff8ad8}
+#log,#heard{text-align:left;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
+#log{height:46vh}#heard{max-height:18vh;color:#aab4e8}
+#log p{margin:8px 0;padding:8px 12px;border-left:3px solid #6fe7ff;background:#6fe7ff12}
+#log p.me{border-color:#ff8ad8;background:#ff8ad812}
+#f{display:flex;gap:6px;border-radius:40px;padding:2px;background:linear-gradient(90deg,#6fe7ff,#8a5cff,#ff8ad8);box-shadow:0 0 22px #8a5cff88}
+#t{flex:1;min-width:0;border:0;border-radius:40px;background:#070918;color:#fff;padding:14px 18px;font:600 1.1rem Rajdhani,'Noto Sans Kannada',sans-serif}
+#f button{border:0;border-radius:40px}
+video{position:fixed;right:8px;bottom:8px;width:110px;transform:scaleX(-1);display:none;border:1px solid #6fe7ff}
+</style>
+</head>
+<body>
+<main>
+<header><div><h1>JARVIS</h1><small>Version 7</small></div><div id="hud"></div></header>
+<section>
+<canvas id="c" width="840" height="840" aria-hidden="true"></canvas>
+<div id="state" role="status">Tap Voice to begin</div>
+<div class="row"><button id="mic">Voice</button><button id="meet">Meeting mode</button><button id="cam">Gestures</button><button id="lang">English</button><button id="key">AI key</button></div>
+<div id="heard" aria-live="polite"></div>
+</section>
+<section>
+<div id="log" aria-live="polite"></div>
+<div class="row"><label class="btn">Attach PDF or photo<input id="file" type="file" accept="application/pdf,image/*" hidden></label><button id="screen">Read my screen</button><button id="ans">Answer last question</button></div>
+<form id="f"><input id="t" placeholder="Ask me anything…" aria-label="Ask Jarvis"><button>Send</button></form>
+</section>
+</main>
+<video id="v" playsinline muted></video>
+<script type="module">
+const $=id=>document.getElementById(id);
+const MODEL='gemini-3.5-flash-lite';
+let listening=false,speaking=false,meeting=false,busy=false,camOn=false,hand=null,mode='',lang='en-IN',doc=null,question='',armed=0;
+const history=[];
+const setState=s=>{mode=s;$('state').textContent=s};
+const idle=()=>setState(meeting?'Meeting mode: listening':listening?'Listening. Say Jarvis':'Standing by');
+function add(box,text,me){const p=document.createElement('p');p.textContent=text;if(me)p.className='me';$(box).append(p);$(box).scrollTop=1e9}
+const store=(k,v)=>{try{if(v!==undefined)localStorage.setItem(k,v);return localStorage.getItem(k)}catch{return null}};
+
+function say(text,show=true){
+  if(show)add('log',text);
+  speechSynthesis.cancel();
+  if(meeting)return idle();
+  const all=speechSynthesis.getVoices();
+  const voice=lang==='kn-IN'?all.find(v=>v.lang.startsWith('kn')):all.find(v=>/UK English Male|Ryan|George|Daniel/i.test(v.name))||all.find(v=>v.lang==='en-GB');
+  if(lang==='kn-IN'&&!voice){setState('No Kannada voice on this device. Read the reply.');return}
+  const parts=text.replace(/[*#`_]/g,'').match(/[^.!?\n]+[.!?]*/g)||[text];
+  speaking=true;rec?.abort();setState('Speaking');
+  parts.forEach((part,i)=>{
+    const u=new SpeechSynthesisUtterance(part);u.lang=lang;if(voice)u.voice=voice;u.rate=1.05;
+    if(i===parts.length-1)u.onend=u.onerror=done;
+    speechSynthesis.speak(u);
+  });
+}
+function done(){speaking=false;idle();start()}
+
+async function ask(q){
+  const key=store('gkey');
+  if(!key)return say('Tap AI key and add your free Google key first.');
+  if(busy)return;busy=true;setState('Thinking');
+  const parts=[{text:q}];if(doc)parts.push({inline_data:doc});
+  try{
+    const r=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`,{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':key},
+      body:JSON.stringify({system_instruction:{parts:[{text:`You are Jarvis, a calm, professional assistant. Answer in ${lang==='kn-IN'?'Kannada':'English'}, in at most three short sentences unless asked for detail. Now: ${new Date()}`}]},contents:[...history,{role:'user',parts}]})});
+    const d=await r.json();
+    if(!r.ok)throw new Error(d.error?.message||r.status);
+    const a=d.candidates?.[0]?.content?.parts?.map(p=>p.text||'').join('')||'I could not answer that.';
+    history.push({role:'user',parts:[{text:q}]},{role:'model',parts:[{text:a}]});history.splice(0,history.length-8);
+    say(a);
+  }catch(e){add('log','AI error: '+e.message);setState('Something went wrong')}
+  busy=false;
+}
+
+const sites={youtube:'https://youtube.com',google:'https://google.com',gmail:'https://mail.google.com',whatsapp:'https://web.whatsapp.com',maps:'https://maps.google.com',calendar:'https://calendar.google.com',drive:'https://drive.google.com'};
+function run(raw){
+  const q=raw.replace(/^.*?(jarvis|ಜಾರ್ವಿಸ್)[,.]?\s*/i,'').trim();
+  if(!q){armed=Date.now();return say(lang==='kn-IN'?'ಹೇಳಿ':'Yes?')}
+  add('log',q,true);
+  const m=q.toLowerCase().match(/^open (\w+)/);
+  if(m&&sites[m[1]]){const w=window.open(sites[m[1]],'_blank');return say(w?'Opening '+m[1]:'Please allow pop-ups for this page.')}
+  ask(q);
+}
+
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+const rec=SR?new SR():null;
+let pending='',timer;
+function flush(){
+  clearTimeout(timer);const s=pending.trim();pending='';if(!s)return;
+  rec.abort();
+  if(meeting){add('heard',s);
+    if(/\?|^(what|why|how|when|where|who|which|can|could|do|does|is|are|explain|define)\b|ಏನು|ಯಾಕೆ|ಹೇಗೆ|ಯಾವ/i.test(s)){question=s;add('log','Question heard: '+s,true)}
+    return}
+  if(/jarvis|ಜಾರ್ವಿಸ್/i.test(s)||Date.now()-armed<10000){armed=0;run(s)}else setState('Begin with "Jarvis"');
+}
+if(rec){
+  rec.continuous=true;rec.interimResults=true;
+  rec.onresult=e=>{pending=Array.from(e.results,r=>r[0].transcript).join(' ');setState('Hearing: '+pending.slice(-60));clearTimeout(timer);timer=setTimeout(flush,1400)};
+  rec.onerror=e=>{if(['not-allowed','audio-capture','network','language-not-supported'].includes(e.error)){listening=meeting=false;paint();setState('Voice error: '+e.error)}};
+  rec.onend=()=>{flush();setTimeout(start,250)};
+}
+function start(){if(rec&&listening&&!speaking){rec.lang=lang;try{rec.start()}catch{}}}
+function paint(){$('mic').classList.toggle('on',listening&&!meeting);$('meet').classList.toggle('on',meeting)}
+function setListen(on,meet){
+  if(!rec)return say('Voice input needs Chrome or Edge. You can type instead.');
+  listening=on;meeting=meet;pending='';paint();speechSynthesis.cancel();speaking=false;rec.abort();idle();setTimeout(start,250);
+}
+$('mic').onclick=()=>setListen(!listening||meeting,false);
+$('meet').onclick=()=>{if(meeting)setListen(false,false);else{setListen(true,true);add('log','Meeting mode is on. Tell people you are transcribing.')}};
+$('lang').onclick=()=>{lang=lang==='en-IN'?'kn-IN':'en-IN';$('lang').textContent=lang==='en-IN'?'English':'ಕನ್ನಡ';rec?.abort();idle()};
+$('key').onclick=()=>{$('t').value='key: ';$('t').focus();add('log','Paste your Google AI Studio key after "key:" and press Send. It stays on this device.')};
+$('f').onsubmit=e=>{e.preventDefault();const s=$('t').value.trim();$('t').value='';if(!s)return;
+  if(s.startsWith('key:')){store('gkey',s.slice(4).trim());return add('log','Key saved. Ask me something.')}
+  run(s)};
+$('file').onchange=e=>{const f=e.target.files[0];if(!f)return;if(f.size>10e6)return say('That file is over 10 megabytes.');
+  const r=new FileReader();r.onload=()=>{doc={mime_type:f.type,data:r.result.split(',')[1]};add('log','Attached '+f.name+'. Ask me about it.')};r.readAsDataURL(f)};
+$('screen').onclick=async()=>{
+  try{const s=await navigator.mediaDevices.getDisplayMedia({video:true}),v=document.createElement('video');v.srcObject=s;await v.play();
+    await new Promise(r=>setTimeout(r,500));
+    const c=document.createElement('canvas');c.width=v.videoWidth;c.height=v.videoHeight;c.getContext('2d').drawImage(v,0,0);
+    s.getTracks().forEach(t=>t.stop());doc={mime_type:'image/jpeg',data:c.toDataURL('image/jpeg',.8).split(',')[1]};
+    add('log','I have a picture of your screen. Ask me about it.')}
+  catch{add('log','Screen reading works on a laptop only, with your permission.')}
+};
+$('ans').onclick=()=>question?ask('Answer this question: '+question):add('log','No question heard yet.');
+
+let step='';
+$('cam').onclick=async()=>{
+  if(camOn)return location.reload();
+  try{
+    step='the gesture library';setState('Loading gestures');
+    const lib='https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
+    const {FilesetResolver,GestureRecognizer}=await import(lib+'/vision_bundle.mjs');
+    step='the gesture model';
+    const own=await fetch('gesture_recognizer.task',{method:'HEAD'}).then(r=>r.ok,()=>false);
+    const rg=await GestureRecognizer.createFromOptions(await FilesetResolver.forVisionTasks(lib+'/wasm'),{baseOptions:{modelAssetPath:own?'gesture_recognizer.task':'https://storage.googleapis.com/mediapipe-models/gesture_recognizer/gesture_recognizer/float16/1/gesture_recognizer.task'},runningMode:'VIDEO'});
+    step='the camera';
+    const v=$('v');v.srcObject=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:480}});
+    await v.play();v.style.display='block';camOn=true;$('cam').classList.add('on');idle();
+    let last='',held=0;
+    setInterval(()=>{
+      const r=rg.recognizeForVideo(v,performance.now()),p=r.landmarks[0];
+      hand=p?{x:1-p[9].x,y:p[9].y,pinch:Math.hypot(p[4].x-p[8].x,p[4].y-p[8].y)}:null;
+      const g=r.gestures[0]?.[0].categoryName||'';held=g===last?held+1:0;last=g;
+      if(held!==6)return;
+      if(g==='Open_Palm'){speechSynthesis.cancel();done()}
+      if(g==='Pointing_Up')setListen(true,false);
+      if(g==='Closed_Fist')setListen(false,false);
+    },100);
+  }catch(err){setState('Could not load '+step+': '+err.message)}
+};
+setInterval(()=>$('hud').textContent=`${new Date().toLocaleTimeString('en-GB')}\nLINK ${navigator.onLine?'ONLINE':'OFFLINE'}\nAI ${store('gkey')?'READY':'NO KEY'}\nVISION ${camOn?(hand?'LOCKED':'SEARCHING'):'OFF'}`,500);
+
+const x=$('c').getContext('2d');
+let cx=420,cy=420,size=1,boot=0,morph=0;
+function draw(now){
+  const t=now/1000,talk=speaking||busy;
+  boot=Math.min(1,boot+.015);
+  cx+=((hand?420+(hand.x-.5)*300:420)-cx)*.12;
+  cy+=((hand?420+(hand.y-.5)*300:420)-cy)*.12;
+  size+=((hand?.6+Math.min(hand.pinch,.4)*2:1)-size)*.12;
+  x.clearRect(0,0,840,840);
+  // morphing knot of light: opens into a sphere when speaking, follows the hand
+  morph+=((talk?1:0)-morph)*.05;
+  x.globalCompositeOperation='lighter';x.shadowBlur=0;
+  const ry=t*.45+(hand?(hand.x-.5)*4:0),rx=.5+(hand?(hand.y-.5)*3:Math.sin(t*.3)*.3);
+  for(let i=0;i<1400;i++){
+    const u=i/1400*Math.PI*2,v=i*2.39996,tube=.22+.08*Math.sin(u*9-t*4);
+    const k=2+Math.cos(3*u);
+    let X=k*Math.cos(2*u)/3+Math.cos(v)*tube,Y=k*Math.sin(2*u)/3+Math.sin(v)*tube,Z=Math.sin(3*u)/2+Math.cos(v+u)*tube;
+    const sy=1-2*(i+.5)/1400,sr=Math.sqrt(1-sy*sy),w=1+.18*Math.sin(t*9+sy*10);
+    X+=(Math.cos(v)*sr*w-X)*morph;Y+=(sy*w-Y)*morph;Z+=(Math.sin(v)*sr*w-Z)*morph;
+    const X1=X*Math.cos(ry)-Z*Math.sin(ry),Z1=X*Math.sin(ry)+Z*Math.cos(ry);
+    const Y1=Y*Math.cos(rx)-Z1*Math.sin(rx),Z2=Y*Math.sin(rx)+Z1*Math.cos(rx);
+    const p=3/(3-Z2),R=280*size*boot*p,d=2.6*p+(i%53?0:5);
+    x.globalAlpha=Math.max(.15,Math.min(1,.55+Z2*.4));
+    x.fillStyle=`hsl(${190+110*(.5+.5*Math.sin(u*2+t))} 100% 66%)`;
+    x.fillRect(cx+X1*R,cy+Y1*R,d,d);
+  }
+  x.globalCompositeOperation='source-over';
+  x.globalAlpha=1;
+  requestAnimationFrame(draw);
+}
+requestAnimationFrame(draw);
+setTimeout(()=>{const h=new Date().getHours();say(`Good ${h<12?'morning':h<17?'afternoon':'evening'}. How can I help?`)},800);
+</script>
+</body>
+</html>
