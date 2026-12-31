@@ -1,0 +1,25 @@
+name: Build laptop app
+on:
+  workflow_dispatch:
+  push:
+    paths: [jarvis.py, .github/workflows/laptop.yml]
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install openwakeword==0.6.0 onnxruntime numpy requests sounddevice pywin32 pyinstaller pillow
+      - run: python -c "import openwakeword.utils as u; u.download_models()"
+      - shell: pwsh
+        run: |
+          $icon = @(); if (Test-Path icon-512.png) { $icon = @('--icon=icon-512.png') }
+          pyinstaller --onefile --noconsole --name Jarvis --collect-all openwakeword @icon jarvis.py
+      - shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "laptop-${{ github.run_number }}" dist/Jarvis.exe --title "Jarvis laptop ${{ github.run_number }}" --notes "Windows app"
